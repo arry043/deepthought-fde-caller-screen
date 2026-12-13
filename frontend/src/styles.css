@@ -1,0 +1,18 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1420;color:#e8ecf4}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 48px}h1{margin:8px 0 0;font-size:30px}.sub{color:#9aa7bd}
+.card{background:#171f30;border:1px solid #26334d;border-radius:16px;padding:20px;margin-top:18px}
+label{display:block;margin:12px 0;color:#c6d0e2;font-size:14px;text-transform:capitalize}
+input,textarea{width:100%;margin-top:6px;padding:12px;border-radius:10px;border:1px solid #33445f;background:#0f1626;color:#fff;font-size:16px}
+button{padding:12px 16px;border-radius:10px;border:1px solid #33445f;background:#1e2a42;color:#e8ecf4;cursor:pointer;font-size:15px}
+button:disabled{opacity:.45;cursor:default}.primary{background:#f59e0b;color:#1a1200;border:0;font-weight:700;width:100%;margin-top:14px}
+.error{background:#4a1620;border:1px solid #8b2b3d;padding:12px;border-radius:10px;margin-top:14px}
+.rail{display:flex;gap:8px;margin:16px 0}.rail button{flex:1;padding:12px 0;font-weight:700}
+.rail button.active{background:#f59e0b;color:#1a1200}.rail button.done{border-color:#2f9e6e}
+.goal{color:#c6d0e2}blockquote{margin:14px 0;padding:14px 16px;background:#0f1626;border-left:4px solid #f59e0b;border-radius:8px;font-size:18px;line-height:1.5}
+.listen{color:#9fd8bb}.outcomes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.outcomes button{padding:18px 10px;font-size:16px}.outcomes button.tapped{background:#2f9e6e;color:#04150c;font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap}.coach{margin-top:16px;padding:14px;background:#12261c;border:1px solid #2f9e6e;border-radius:10px;line-height:1.5}
+.progress{height:8px;background:#26334d;border-radius:99px;overflow:hidden;margin:10px 0 4px}.progress div{height:100%;background:#f59e0b;transition:width .3s}
+.past{list-style:none;padding:0}.past li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #26334d;flex-wrap:wrap}
+.link{background:none;border:0;color:#fbbf24;padding:0;text-align:left}pre{white-space:pre-wrap}
+@media(max-width:520px){.outcomes{grid-template-columns:1fr}blockquote{font-size:17px}}
