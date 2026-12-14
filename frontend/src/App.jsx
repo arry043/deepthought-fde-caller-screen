@@ -148,7 +148,6 @@ export default function App() {
       </main>
       <footer className="footer">
         <span>Caller Screen — 8 stages, their words, one dated next step.</span>
-        <span className="mono">Design: IBM Carbon (getdesign.md) · frontend/DESIGN.md</span>
       </footer>
     </div>
   );
