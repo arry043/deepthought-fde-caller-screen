@@ -1,25 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api.js';
+import TopBar from './components/TopBar.jsx';
+import StartScreen from './components/StartScreen.jsx';
+import CallScreen from './components/CallScreen.jsx';
+import SummaryScreen from './components/SummaryScreen.jsx';
+import PastCallsScreen from './components/PastCallsScreen.jsx';
 
-const API = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-async function api(path, opts = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000); // Render free tier cold-starts
-  let res;
-  try {
-    res = await fetch(`${API}${path}`, {
-      headers: { 'Content-Type': 'application/json' }, ...opts, signal: ctrl.signal,
-    });
-  } catch (e) {
-    throw new Error(e.name === 'AbortError'
-      ? 'Server is waking up (free hosting cold start) — wait a few seconds and retry.'
-      : 'Cannot reach the server — check connection and retry.');
-  } finally { clearTimeout(timer); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
-  return data;
-}
-
+/**
+ * Screens: start -> call (8 stage slides) -> summary; past calls separate.
+ * API contract unchanged: /api/stages, /api/calls CRUD, /suggest, /complete.
+ */
 export default function App() {
+  const [screen, setScreen] = useState('start');
   const [stages, setStages] = useState([]);
   const [call, setCall] = useState(null);
   const [stageIdx, setStageIdx] = useState(0);
@@ -44,15 +36,27 @@ export default function App() {
   const entryFor = useCallback(
     id => call?.stageEntries?.find(e => e.stageId === id), [call]);
 
-  // When switching stage, preload that stage's captured prospect words.
+  // When switching slide, preload that stage's captured prospect words.
   useEffect(() => { if (stage) setWords(entryFor(stage.id)?.prospectWords || ''); },
     [stageIdx, call?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Arrow keys move between slides while on a live call (not while typing).
+  useEffect(() => {
+    if (screen !== 'call') return;
+    const onKey = e => {
+      if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+      if (e.key === 'ArrowRight') setStageIdx(i => Math.min(stages.length - 1, i + 1));
+      if (e.key === 'ArrowLeft') setStageIdx(i => Math.max(0, i - 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [screen, stages.length]);
 
   async function startCall(e) {
     e.preventDefault(); setBusy(true); setError('');
     try {
       const { call: created } = await api('/api/calls', { method: 'POST', body: JSON.stringify(form) });
-      setCall(created); setStageIdx(0); setSuggestion(null); setWords('');
+      setCall(created); setStageIdx(0); setSuggestion(null); setWords(''); setScreen('call');
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
@@ -66,7 +70,7 @@ export default function App() {
     setCall(updated); return updated;
   }
 
-  // Tap outcome = save + ask coach + auto-advance. One thumb, no typing needed.
+  // Tap outcome = save + ask coach + slide to next stage. One thumb, no typing.
   async function tapOutcome(outcome) {
     setBusy(true); setError('');
     try {
@@ -105,110 +109,47 @@ export default function App() {
     try {
       await saveEntry();
       const { call: done } = await api(`/api/calls/${call.id}/complete`, { method: 'POST', body: '{}' });
-      setCall(done); refreshPast();
+      setCall(done); refreshPast(); setScreen('summary');
     } catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+
+  function openPast(c) {
+    setCall(c); setStageIdx(0); setSuggestion(null);
+    setScreen(c.status === 'completed' ? 'summary' : 'call');
+  }
+
+  function newCall() {
+    setCall(null); setStageIdx(0); setSuggestion(null); setWords(''); setScreen('start');
   }
 
   const progress = useMemo(() => call?.progress ?? { completed: 0, total: 8, percent: 0 }, [call]);
 
   return (
-    <main className="wrap">
-      <header>
-        <h1>Caller Screen</h1>
-        <p className="sub">8 stages · tap the outcome · capture their exact words</p>
-      </header>
+    <div className="app">
+      <TopBar screen={screen} call={call} onNavigate={s => { if (s === 'start') newCall(); else setScreen(s); }} />
       {error && <div className="error" role="alert">{error}</div>}
-
-      {!call && (
-        <form className="card" onSubmit={startCall}>
-          <h2>New call</h2>
-          {['prospectName', 'company', 'phone', 'industry', 'callerName'].map(f => (
-            <label key={f}>{f.replace(/([A-Z])/g, ' $1')}
-              <input required={f === 'prospectName' || f === 'company'} value={form[f]}
-                type={f === 'phone' ? 'tel' : 'text'} autoComplete="off" 
-                onChange={e => setForm({ ...form, [f]: e.target.value })} />
-            </label>
-          ))}
-          <button className="primary" disabled={busy}>{busy ? 'Starting…' : 'Start call'}</button>
-        </form>
-      )}
-
-      {call && stage && (
-        <section className="card">
-          <div className="callhead">
-            <div><strong>{call.prospectName}</strong> · {call.company}
-              {call.phone && <> · <a href={`tel:${call.phone}`}>{call.phone}</a></>}</div>
-            <div className="progress" aria-label={`${progress.percent}% complete`}>
-              <div style={{ width: `${progress.percent}%` }} />
-            </div>
-            <small>{progress.completed}/8 stages · {call.status.replace('_', ' ')}</small>
-          </div>
-
-          <nav className="rail" aria-label="Call stages">
-            {stages.map((s, i) => (
-              <button key={s.id} className={`${i === stageIdx ? 'active' : ''} ${entryFor(s.id)?.outcome ? 'done' : ''}`}
-                onClick={() => setStageIdx(i)} title={s.title}>{s.n}</button>
-            ))}
-          </nav>
-
-          <h2>{stage.n}. {stage.title}</h2>
-          <p className="goal">{stage.goal}</p>
-          <blockquote>{stage.say}</blockquote>
-          <p className="listen">👂 {stage.listenFor}</p>
-          {stage.maySay && <div className="maysay"><strong>They may say:</strong><ul>{stage.maySay.map(m=><li key={m}>“{m}”</li>)}</ul></div>}
-          <p className="sub">{stageIdx < stages.length-1 ? `Next: ${stages[stageIdx+1].title}` : 'Last stage'} · End call is available from any stage below.</p>
-
-          <div className="outcomes">
-            {stage.outcomes.map(o => (
-              <button key={o} disabled={busy || call.status === 'completed'}
-                className={entryFor(stage.id)?.outcome === o ? 'tapped' : ''}
-                onClick={() => tapOutcome(o)}>{o}</button>
-            ))}
-          </div>
-
-          <label>Prospect's exact words
-            <textarea rows={3} value={words} disabled={call.status === 'completed'}
-              placeholder='Type what they actually said — e.g. "sab mere upar hi atka hai"'
-              onChange={e => onWords(e.target.value)} />
-          </label>
-
-          <div className="row">
-            <button onClick={askCoach} disabled={busy || call.status === 'completed'}>💡 Coach: next line</button>
-            <button onClick={() => setStageIdx(Math.max(0, stageIdx - 1))} disabled={stageIdx === 0}>← Back</button>
-            <button onClick={() => setStageIdx(Math.min(stages.length - 1, stageIdx + 1))}
-              disabled={stageIdx === stages.length - 1}>Next →</button>
-          </div>
-
-          {suggestion && (
-            <div className="coach">
-              <strong>Say:</strong> {suggestion.nextLine}
-              {suggestion.listenFor && <div><strong>Listen for:</strong> {suggestion.listenFor}</div>}
-              <small>{suggestion.source === 'gemini' ? 'AI coach' : 'Rule coach (LLM unavailable)'}</small>
-            </div>
-          )}
-
-          {call.status !== 'completed'
-            ? <button className="primary" onClick={completeCall} disabled={busy}>End call &amp; summarise</button>
-            : <div className="summary"><strong>{call.finalOutcome}</strong><pre>{call.summary}</pre>
-                <button className="primary" onClick={() => { setCall(null); setStageIdx(0); setSuggestion(null); setWords(''); }}>New call</button></div>}
-        </section>
-      )}
-
-      <section className="card">
-        <h2>Past calls</h2>
-        {past.length === 0 && <p className="sub">No calls yet.</p>}
-        <ul className="past">
-          {past.map(c => (
-            <li key={c.id}>
-              <button className="link" onClick={() => { setCall(c); setStageIdx(0); }}>
-                {c.prospectName} · {c.company}
-              </button>
-              <span>{c.finalOutcome || c.status.replace('_', ' ')} · stage {c.furthestStage}/8 ·{' '}
-                {new Date(c.createdAt).toLocaleString('en-IN')}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+      <main className="main">
+        {screen === 'start' && (
+          <StartScreen form={form} setForm={setForm} busy={busy} onStart={startCall}
+            pastCount={past.length} onShowPast={() => setScreen('past')} />
+        )}
+        {screen === 'call' && call && stages.length > 0 && (
+          <CallScreen call={call} stages={stages} stageIdx={stageIdx} setStageIdx={setStageIdx}
+            progress={progress} entryFor={entryFor} words={words} busy={busy} suggestion={suggestion}
+            onTap={tapOutcome} onWords={onWords} onAskCoach={askCoach} onComplete={completeCall} />
+        )}
+        {screen === 'summary' && call && (
+          <SummaryScreen call={call} stages={stages} entryFor={entryFor}
+            onNew={newCall} onShowPast={() => setScreen('past')} />
+        )}
+        {screen === 'past' && (
+          <PastCallsScreen past={past} onOpen={openPast} onNew={newCall} />
+        )}
+      </main>
+      <footer className="footer">
+        <span>Caller Screen — 8 stages, their words, one dated next step.</span>
+        <span className="mono">Design: IBM Carbon (getdesign.md) · frontend/DESIGN.md</span>
+      </footer>
+    </div>
   );
 }
